@@ -94,6 +94,9 @@ export const MAX_APPEALS = 3;
 /** Max reviews per case (MAX_REVIEWS_PER_CASE). */
 export const MAX_REVIEWS_PER_CASE = 32;
 /** Contract-side length limits — enforced client-side for fast feedback. */
+export const MAX_COMMUNITY_ID_LEN = 64;
+export const MAX_COMMUNITY_NAME_LEN = 128;
+export const MAX_RULES_LEN = 4000;
 export const MAX_CONTENT_LEN = 4000;
 export const MAX_ARGUMENT_LEN = 2000;
 export const MAX_RATIONALE_LEN = 1000;

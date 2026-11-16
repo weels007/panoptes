@@ -13,13 +13,17 @@ import type { Case, Community, Decision } from "@/lib/contracts/types";
 import {
   MAX_APPEALS,
   MAX_ARGUMENT_LEN,
+  MAX_COMMUNITY_ID_LEN,
+  MAX_COMMUNITY_NAME_LEN,
   MAX_CONTENT_LEN,
   MAX_NOTE_LEN,
+  MAX_RULES_LEN,
 } from "@/lib/contracts/types";
 import {
   useAppealCase,
   useAllCases,
   useCommunities,
+  useCreateCommunity,
   useFlagForHumanReview,
   useResolveHumanReview,
   useSubmitContent,
@@ -56,10 +60,13 @@ export default function ModeratePage() {
         </header>
 
         <div className="grid lg:grid-cols-[1.05fr_1fr] gap-8 mt-10 items-start">
-          <SubmitPanel
-            communities={communities ?? []}
-            isConnected={isConnected}
-          />
+          <div className="grid gap-8">
+            <CreateCommunityPanel isConnected={isConnected} />
+            <SubmitPanel
+              communities={communities ?? []}
+              isConnected={isConnected}
+            />
+          </div>
           <YourRecord
             address={address}
             isConnected={isConnected}
@@ -545,5 +552,175 @@ function ReviewRow({ case: c }: { case: Case }) {
         </div>
       )}
     </li>
+  );
+}
+
+/* ========================================================================= */
+/* Create community / guidelines                                            */
+/* ========================================================================= */
+
+function CreateCommunityPanel({ isConnected }: { isConnected: boolean }) {
+  const [communityId, setCommunityId] = useState("");
+  const [name, setName] = useState("");
+  const [rules, setRules] = useState("");
+  const [feeLevel, setFeeLevel] = useState<FeePresetLevel>("standard");
+
+  const create = useCreateCommunity();
+
+  const trimmedId = communityId.trim();
+  const trimmedName = name.trim();
+  const trimmedRules = rules.trim();
+
+  const idOk =
+    trimmedId.length > 0 && trimmedId.length <= MAX_COMMUNITY_ID_LEN;
+  const nameOk =
+    trimmedName.length > 0 && trimmedName.length <= MAX_COMMUNITY_NAME_LEN;
+  const rulesOk =
+    trimmedRules.length > 0 && trimmedRules.length <= MAX_RULES_LEN;
+
+  const canCreate =
+    isConnected &&
+    idOk &&
+    nameOk &&
+    rulesOk &&
+    !create.isPending;
+
+  const handleCreate = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canCreate) return;
+    create.mutate(
+      {
+        communityId: trimmedId,
+        name: trimmedName,
+        rules,
+        feePresetLevel: feeLevel,
+      },
+      {
+        onSuccess: ({ verified }) => {
+          if (verified) {
+            setCommunityId("");
+            setName("");
+            setRules("");
+          }
+        },
+      }
+    );
+  };
+
+  return (
+    <section className="glass-card p-6 md:p-7" id="create-community">
+      <p className="label-mono">community</p>
+      <h2 className="mt-2 text-2xl">Create guidelines</h2>
+      <p className="mt-2 text-sm text-muted-foreground">
+        Register a community with natural-language moderation guidelines. This
+        writes the on-chain rules required before anyone can submit content for
+        consensus moderation in this community.
+      </p>
+
+      <form onSubmit={handleCreate} className="mt-6 grid gap-5">
+        {/* Community ID */}
+        <div>
+          <label htmlFor="new-community-id" className="label-mono block mb-2">
+            community id
+          </label>
+          <input
+            id="new-community-id"
+            className="field"
+            placeholder="e.g. forum-rules"
+            value={communityId}
+            onChange={(e) => setCommunityId(e.target.value)}
+            maxLength={MAX_COMMUNITY_ID_LEN}
+          />
+          <div className="mt-1 flex justify-between text-[11px] font-mono text-muted-foreground">
+            <span>Immutable identifier used by submitters.</span>
+            <span className={communityId.length > MAX_COMMUNITY_ID_LEN ? "text-[var(--block)]" : ""}>
+              {communityId.length}/{MAX_COMMUNITY_ID_LEN}
+            </span>
+          </div>
+        </div>
+
+        {/* Name */}
+        <div>
+          <label htmlFor="new-community-name" className="label-mono block mb-2">
+            name
+          </label>
+          <input
+            id="new-community-name"
+            className="field"
+            placeholder="e.g. Panoptes Demo Forum"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={MAX_COMMUNITY_NAME_LEN}
+          />
+          <div className="mt-1 flex justify-end text-[11px] font-mono text-muted-foreground">
+            <span className={name.length > MAX_COMMUNITY_NAME_LEN ? "text-[var(--block)]" : ""}>
+              {name.length}/{MAX_COMMUNITY_NAME_LEN}
+            </span>
+          </div>
+        </div>
+
+        {/* Rules */}
+        <div>
+          <label htmlFor="new-community-rules" className="label-mono block mb-2">
+            guidelines (rules)
+          </label>
+          <textarea
+            id="new-community-rules"
+            className="field min-h-[160px] resize-y"
+            placeholder="Describe what is allowed and what is not (e.g. No spam, no hate speech, no scams, no harassment)."
+            value={rules}
+            onChange={(e) => setRules(e.target.value)}
+            maxLength={MAX_RULES_LEN}
+          />
+          <div className="mt-1 flex justify-between text-[11px] font-mono text-muted-foreground">
+            <span>Natural-language rules evaluated by validators in consensus.</span>
+            <span className={rules.length > MAX_RULES_LEN ? "text-[var(--block)]" : ""}>
+              {rules.length}/{MAX_RULES_LEN}
+            </span>
+          </div>
+        </div>
+
+        {/* Fee preset */}
+        <div>
+          <p className="label-mono mb-2">fee preset</p>
+          <div className="flex flex-wrap gap-2">
+            {FEE_LEVELS.map((f) => (
+              <button
+                key={f.value}
+                type="button"
+                onClick={() => setFeeLevel(f.value)}
+                className="rounded-lg border px-3 py-2 text-left transition-colors"
+                style={
+                  feeLevel === f.value
+                    ? {
+                        borderColor: "var(--primary)",
+                        background: "color-mix(in srgb, var(--primary) 10%, transparent)",
+                      }
+                    : { borderColor: "var(--hairline)" }
+                }
+              >
+                <span className="block font-mono text-[11px] uppercase tracking-[0.12em]">
+                  {f.label}
+                </span>
+                <span className="block text-[11px] text-muted-foreground">
+                  {f.hint}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-4 pt-1">
+          <p className="text-xs text-muted-foreground">
+            {isConnected
+              ? "Creates a community via the on-chain create_community method; verified by readback."
+              : "Connect a wallet to create a community."}
+          </p>
+          <button type="submit" className="btn-ink shrink-0" disabled={!canCreate}>
+            {create.isPending ? "creating." : "create community"}
+          </button>
+        </div>
+      </form>
+    </section>
   );
 }

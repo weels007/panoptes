@@ -79,6 +79,87 @@ function outcomeLabel(outcome: ReceiptOutcome): string {
 }
 
 // ---------------------------------------------------------------------------
+// Write hooks - every mutation verifies on-chain state by readback so the UI
+// never claims success from a receipt alone.
+// ---------------------------------------------------------------------------
+
+export function useCreateCommunity() {
+  const contract = usePanoptesContract();
+  const { address } = useWallet();
+  const invalidate = useInvalidate();
+
+  return useMutation({
+    mutationFn: async ({
+      communityId,
+      name,
+      rules,
+      feePresetLevel,
+    }: {
+      communityId: string;
+      name: string;
+      rules: string;
+      feePresetLevel?: FeePresetLevel;
+    }): Promise<{ outcome: ReceiptOutcome; verified: boolean }> => {
+      requireContract(contract, address, "create a community");
+      const receipt = await contract!.createCommunity(
+        communityId,
+        name,
+        rules,
+        feePresetLevel ?? "standard"
+      );
+      const outcome = receiptOutcome(receipt);
+      if (outcome === "failed") {
+        throw new Error(
+          "Transaction failed on-chain - the community was not created."
+        );
+      }
+
+      const created = await verifyReadback(
+        async () => {
+          try {
+            return await contract!.getCommunity(communityId);
+          } catch {
+            return null;
+          }
+        },
+        (c) =>
+          !!c &&
+          c.id === communityId &&
+          c.name === name.trim() &&
+          c.rules === rules &&
+          c.creator.toLowerCase() === address!.toLowerCase()
+      );
+
+      return { outcome, verified: !!created };
+    },
+    onSuccess: ({ outcome, verified }) => {
+      invalidate();
+      if (!verified) {
+        warning("Community creation submitted - state not yet visible", {
+          description:
+            "Receipt accepted, but the community is not readable yet. Refresh shortly to confirm it landed.",
+        });
+        return;
+      }
+      success(`Community created (${outcomeLabel(outcome)})`, {
+        description:
+          "Guidelines recorded on-chain. You can now submit content for moderation in this community.",
+      });
+    },
+    onError: (err: any) => {
+      const msg = err?.message || "Community creation failed.";
+      if (/Unknown community|not configured/i.test(msg)) {
+        configError(msg);
+      } else {
+        errorToast("Community creation failed", {
+          description: `${msg} No community was recorded if the transaction reverted.`,
+        });
+      }
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Reads
 // ---------------------------------------------------------------------------
 
