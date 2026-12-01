@@ -139,9 +139,10 @@ GenLayer Studio network (chain id `61999`). Full details in
 
 ## Deploy
 
-| Network | Contract |
-|---|---|
-| GenLayer Studio (studionet) | [`0x7feE237eC31b90C2A3746437a920BfdFbf74457b`](https://studio.genlayer.com/) |
+| Network | Contract | Notes |
+|---|---|---|
+| GenLayer Studio (studionet) | [`0x7feE237eC31b90C2A3746437a920BfdFbf74457b`](https://studio.genlayer.com/contracts/0x7feE237eC31b90C2A3746437a920BfdFbf74457b) | v1 canonical (live). |
+| GenLayer Studio (studionet) | [`0xaDD82cdD3B242841ECB553f9E46F7036298E9C6E`](https://studio.genlayer.com/contracts/0xaDD82cdD3B242841ECB553f9E46F7036298E9C6E) | v2 milestone (evidence URI + rule versioning + case audit). Deploy tx `0x1d8b58dc79c28a2c06f442571be6bf1d39647d308020cfedf8cd34fabc56fff7`, FINALIZED/MAJORITY_AGREE. |
 
 The contract can also be redeployed via [GenLayer Studio](https://studio.genlayer.com/) (upload `contracts/panoptes.py`), or locally:
 

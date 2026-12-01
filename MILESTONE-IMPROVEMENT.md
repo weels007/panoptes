@@ -179,3 +179,34 @@ cd frontend; npm run lint; npm run build
 4. Update frontend types/client/hooks/UI + lint/build.
 5. Update README, seed script, and milestone proof doc with before/after evidence.
 6. Commit/push and publish verifiable milestone report.
+
+---
+
+## Execution Results (completed)
+
+### Deployed (studionet, v2)
+- **Contract:** `0xaDD82cdD3B242841ECB553f9E46F7036298E9C6E`
+- **Network:** GenLayer Studio (chain 61999)
+- **Deployer wallet:** `tester1` `0xE8b3e800d08727D25156a44cD1609F793bd0Af5a` (from `D:\weels\wallet`)
+- **Deploy tx:** `0x1d8b58dc79c28a2c06f442571be6bf1d39647d308020cfedf8cd34fabc56fff7` — **FINALIZED / MAJORITY_AGREE**
+- **Fee:** feeValue `25000000000002588` (estimated via `client.estimate_transaction_fees`, passed to `deploy_contract`)
+
+### On-chain smoke test (all v2 methods exercised, fees used)
+Script: `python C:\Users\dhozi\AppData\Local\Temp\opencode\smoke_panoptes_v2.py 0xaDD82cdD3B242841ECB553f9E46F7036298E9C6E`
+
+| Method | Result |
+|---|---|
+| `create_community` | MAJORITY_AGREE (v2-smoke, rules_version 1) |
+| `get_community_rules_history` | OK (initial rule recorded) |
+| `update_community_rules` | MAJORITY_AGREE (rules_version 2, append-only history) |
+| `submit_content(..., evidence_uri)` | MAJORITY_AGREE (case-0, evidence `ipfs://evidence-cid-1`, BLOCK) |
+| `get_case_history` / `get_case_audit` | OK (evidence_uri present) |
+| `register_agent` + `review_case` (independent reviewer) | MAJORITY_AGREE |
+| `appeal_case(..., evidence_uri)` | MAJORITY_DISAGREE (consensus outcome; method/fee path exercised, no state change recorded) |
+| `flag_for_human_review` + `resolve_human_review` | MAJORITY_AGREE (append-only history, mandatory note) |
+| `get_stats` | OK |
+
+### Local verification
+- `genvm-lint check contracts/panoptes.py` — PASS (20 methods, 12 view / 8 write)
+- `cd frontend && npm run lint` — PASS
+- `cd frontend && npm run build` — PASS
