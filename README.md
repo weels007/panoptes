@@ -49,17 +49,20 @@ Core principle: **the model never gets the final say.** The model only returns `
 
 | Method | Kind | Description |
 |---|---|---|
-| `create_community(id, name, rules)` | write | Register community guidelines |
-| `submit_content(community_id, content)` | write | Classify + store case + `submit` history row; returns `case_id` |
-| `appeal_case(case_id, argument)` | write | Appeal with an argument (submitter only, max 3) + `appeal` history row |
+| `create_community(id, name, rules)` | write | Register community guidelines (v1 + append-only initial rule history) |
+| `update_community_rules(community_id, new_rules, note)` | write | Creator-only guideline update; mandatory note; append-only rule version history |
+| `submit_content(community_id, content, evidence_uri="")` | write | Classify + store case + optional evidence URI; returns `case_id` |
+| `appeal_case(case_id, argument, evidence_uri="")` | write | Appeal with argument + optional evidence URI (submitter only, max 3) |
 | `flag_for_human_review(case_id)` | write | Flag for manual review (creator only) + `flag` history row |
 | `resolve_human_review(case_id, final_decision, note)` | write | Record the final decision (creator only); `note` required, 1–1000 chars |
 | `register_agent(name)` | write | Register as a reviewer agent |
 | `review_case(case_id, verdict, rationale)` | write | Review a case (registered agent, once per case; submitter/creator rejected) |
-| `get_community` / `list_communities` | view | Read communities |
+| `get_community` / `list_communities` | view | Read communities (includes `rules_version`) |
+| `get_community_rules_history` | view | Append-only guideline version history for a community |
 | `get_case` / `list_cases` / `list_community_cases` | view | Public audit log (paginated) |
 | `get_case_reviews` | view | Reviews for a case |
-| `get_case_history` | view | Append-only revision history for a case |
+| `get_case_history` | view | Append-only revision history for a case (includes evidence URI) |
+| `get_case_audit` | view | Convenience audit export: case + history + reviews |
 | `get_agent` / `list_agents` | view | Agent reputation (score 0–100) |
 | `get_stats` | view | Aggregate statistics |
 
@@ -82,7 +85,7 @@ contracts/
   panoptes.py              # Intelligent Contract (Python)
 tests/
   direct/                  # Fast in-memory tests, mocked LLM
-    test_panoptes.py       # 35 tests: thresholds, appeals, reputation, history, anti-sybil
+    test_panoptes.py       # 42 tests: thresholds, appeals, reputation, history, anti-sybil, evidence, rule versioning
   integration/             # Full consensus with real LLMs (3 tests)
     test_panoptes.py
 scripts/
