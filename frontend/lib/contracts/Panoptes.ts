@@ -7,6 +7,7 @@ import {
   type Community,
   type Decision,
   type Review,
+  type RuleRevision,
   type Stats,
   type TransactionReceipt,
   normalizeAgent,
@@ -14,6 +15,7 @@ import {
   normalizeCommunity,
   normalizeRevision,
   normalizeReview,
+  normalizeRuleRevision,
   normalizeStats,
   dictToArray,
   toPlain,
@@ -153,6 +155,47 @@ class Panoptes {
     return list.map(normalizeRevision);
   }
 
+  async getCommunityRulesHistory(communityId: string): Promise<RuleRevision[]> {
+    const raw = await this.client.readContract({
+      address: this.contractAddress,
+      functionName: "get_community_rules_history",
+      args: [communityId],
+    });
+    const list = Array.isArray(raw)
+      ? raw
+      : raw instanceof Map
+        ? Array.from(raw.values())
+        : [];
+    return list.map(normalizeRuleRevision);
+  }
+
+  async getCaseAudit(caseId: string): Promise<{
+    case: Case;
+    history: CaseRevision[];
+    reviews: Review[];
+  }> {
+    const raw = await this.client.readContract({
+      address: this.contractAddress,
+      functionName: "get_case_audit",
+      args: [caseId],
+    });
+    const o = toPlain(raw);
+    const historyRaw = o.history;
+    const historyList = Array.isArray(historyRaw)
+      ? historyRaw
+      : historyRaw instanceof Map
+        ? Array.from(historyRaw.values())
+        : [];
+    const reviewsRaw = o.reviews;
+    return {
+      case: normalizeCase(o.case),
+      history: historyList.map(normalizeRevision),
+      reviews: dictToArray(reviewsRaw).map((r) =>
+        normalizeReview(r, toStr(r.reviewer))
+      ),
+    };
+  }
+
   async getAgent(addr: string): Promise<Agent> {
     const raw = await this.client.readContract({
       address: this.contractAddress,
@@ -227,17 +270,36 @@ class Panoptes {
   submitContent(
     communityId: string,
     content: string,
+    evidenceUri = "",
     level?: FeePresetLevel
   ): Promise<TransactionReceipt> {
-    return this.write("submit_content", [communityId, content], level);
+    return this.write(
+      "submit_content",
+      [communityId, content, evidenceUri],
+      level
+    );
   }
 
   appealCase(
     caseId: string,
     argument: string,
+    evidenceUri = "",
     level?: FeePresetLevel
   ): Promise<TransactionReceipt> {
-    return this.write("appeal_case", [caseId, argument], level);
+    return this.write("appeal_case", [caseId, argument, evidenceUri], level);
+  }
+
+  updateCommunityRules(
+    communityId: string,
+    newRules: string,
+    note: string,
+    level?: FeePresetLevel
+  ): Promise<TransactionReceipt> {
+    return this.write(
+      "update_community_rules",
+      [communityId, newRules, note],
+      level
+    );
   }
 
   flagForHumanReview(

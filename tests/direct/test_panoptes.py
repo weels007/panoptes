@@ -701,3 +701,119 @@ def test_prompt_requires_multiples_of_5(
     _mock(direct_vm, _llm_response("spam", 95), match=r"multiple of 5")
     case_id = contract.submit_content(COMMUNITY_ID, "Buy cheap pills now")
     assert contract.get_case(case_id).confidence == 95
+
+# ----------------------------------------------------------------------
+# Milestone v2: evidence URI
+# ----------------------------------------------------------------------
+
+
+def test_submit_with_evidence_uri_persisted(direct_vm, direct_deploy, direct_alice):
+    contract = direct_deploy("contracts/panoptes.py")
+    _setup_community(direct_vm, contract, direct_alice)
+
+    _mock(direct_vm, _llm_response("scam", 95))
+    case_id = contract.submit_content(
+        COMMUNITY_ID, "Buy cheap pills now", "ipfs://evidence-cid-1"
+    )
+
+    case = contract.get_case(case_id)
+    assert case.evidence_uri == "ipfs://evidence-cid-1"
+    history = contract.get_case_history(case_id)
+    assert history[0].evidence_uri == "ipfs://evidence-cid-1"
+
+
+def test_appeal_with_evidence_uri_persisted(direct_vm, direct_deploy, direct_alice):
+    contract = direct_deploy("contracts/panoptes.py")
+    _setup_community(direct_vm, contract, direct_alice)
+
+    _mock(direct_vm, _llm_response("spam", 95))
+    case_id = contract.submit_content(COMMUNITY_ID, "Buy cheap pills now")
+    assert contract.get_case(case_id).evidence_uri == ""
+
+    direct_vm.clear_mocks()
+    _mock(direct_vm, _llm_response("none", 10), match=r"<appeal_argument>")
+    contract.appeal_case(
+        case_id, "This is a doctor-approved offer.", "https://example.com/proof"
+    )
+
+    case = contract.get_case(case_id)
+    assert case.evidence_uri == "https://example.com/proof"
+    history = contract.get_case_history(case_id)
+    assert history[1].action == "appeal"
+    assert history[1].evidence_uri == "https://example.com/proof"
+
+
+def test_evidence_uri_too_long_rejected(direct_vm, direct_deploy, direct_alice):
+    contract = direct_deploy("contracts/panoptes.py")
+    _setup_community(direct_vm, contract, direct_alice)
+
+    with direct_vm.expect_revert("evidence_uri must be"):
+        contract.submit_content(COMMUNITY_ID, "content", "x" * 513)
+
+
+# ----------------------------------------------------------------------
+# Milestone v2: community guideline versioning
+# ----------------------------------------------------------------------
+
+
+def test_update_community_rules_versions_history(direct_vm, direct_deploy, direct_alice):
+    contract = direct_deploy("contracts/panoptes.py")
+    _setup_community(direct_vm, contract, direct_alice)
+
+    community = contract.get_community(COMMUNITY_ID)
+    assert community.rules_version == 1
+    assert community.rules == COMMUNITY_RULES
+
+    history = contract.get_community_rules_history(COMMUNITY_ID)
+    assert len(history) == 1
+    assert history[0].seq == 0
+    assert history[0].note == "initial rules"
+
+    direct_vm.sender = direct_alice
+    contract.update_community_rules(
+        COMMUNITY_ID, "No spam. No hate speech. No scams. No doxxing.", "Added doxxing rule"
+    )
+
+    community = contract.get_community(COMMUNITY_ID)
+    assert community.rules_version == 2
+    assert "No doxxing" in community.rules
+    history = contract.get_community_rules_history(COMMUNITY_ID)
+    assert len(history) == 2
+    assert history[1].seq == 1
+    assert history[1].note == "Added doxxing rule"
+    assert "No doxxing" in history[1].rules
+
+
+def test_update_community_rules_only_creator(direct_vm, direct_deploy, direct_alice, direct_bob):
+    contract = direct_deploy("contracts/panoptes.py")
+    _setup_community(direct_vm, contract, direct_alice)
+
+    direct_vm.sender = direct_bob
+    with direct_vm.expect_revert("Only the community creator can do this"):
+        contract.update_community_rules(COMMUNITY_ID, "New rules", "note")
+
+
+def test_update_community_rules_requires_note(direct_vm, direct_deploy, direct_alice):
+    contract = direct_deploy("contracts/panoptes.py")
+    _setup_community(direct_vm, contract, direct_alice)
+
+    direct_vm.sender = direct_alice
+    with direct_vm.expect_revert("note must be"):
+        contract.update_community_rules(COMMUNITY_ID, "New rules", "   ")
+
+
+def test_get_case_audit_convenience(direct_vm, direct_deploy, direct_alice, direct_bob):
+    contract = direct_deploy("contracts/panoptes.py")
+    _setup_community(direct_vm, contract, direct_alice)
+    _mock(direct_vm, _llm_response("spam", 95))
+    case_id = contract.submit_content(COMMUNITY_ID, "Buy cheap pills now", "ipfs://cid")
+
+    direct_vm.sender = direct_bob
+    contract.register_agent("Bob Reviewer")
+    contract.review_case(case_id, "BLOCK", "Agreed")
+
+    audit = contract.get_case_audit(case_id)
+    assert audit["case"].id == case_id
+    assert len(audit["history"]) == 1
+    assert audit["history"][0].evidence_uri == "ipfs://cid"
+    assert len(audit["reviews"]) == 1

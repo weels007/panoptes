@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { CaseLedger } from "@/components/CaseLedger";
@@ -12,7 +13,9 @@ const PAGE_SIZE = 20;
 type DecisionFilter = "ALL" | Decision;
 type StatusFilter = "ALL" | CaseStatus;
 
-export default function AuditPage() {
+function AuditPageContent() {
+  const searchParams = useSearchParams();
+  const initialCase = searchParams.get("case");
   const [offset, setOffset] = useState(0);
   const [decision, setDecision] = useState<DecisionFilter>("ALL");
   const [status, setStatus] = useState<StatusFilter>("ALL");
@@ -143,7 +146,7 @@ export default function AuditPage() {
 
         {/* Ledger */}
         <div className="mt-6">
-          <CaseLedger cases={filtered} />
+          <CaseLedger cases={filtered} initialOpenId={initialCase} />
         </div>
 
         {/* Pagination */}
@@ -202,5 +205,13 @@ function FilterGroup<T extends string>({
         </button>
       ))}
     </div>
+  );
+}
+
+export default function AuditPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen"><Navbar /><main className="pt-32 md:pt-36 mx-auto max-w-7xl px-5 sm:px-8"><p className="label-mono">loading audit log...</p></main><Footer /></div>}>
+      <AuditPageContent />
+    </Suspense>
   );
 }

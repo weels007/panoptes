@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import type { Case } from "@/lib/contracts/types";
 import { useCaseHistory, useCaseReviews } from "@/lib/hooks/usePanoptes";
@@ -31,8 +31,18 @@ function parseCategories(json: string): string[] {
  * The public audit ledger: one hairline row per case, expanding into the
  * full record — reasoning, threshold measurement, and agent reviews.
  */
-export function CaseLedger({ cases }: { cases: Case[] }) {
-  const [openId, setOpenId] = useState<string | null>(null);
+export function CaseLedger({
+  cases,
+  initialOpenId,
+}: {
+  cases: Case[];
+  initialOpenId?: string | null;
+}) {
+  const [openId, setOpenId] = useState<string | null>(initialOpenId ?? null);
+
+  useEffect(() => {
+    if (initialOpenId) setOpenId(initialOpenId);
+  }, [initialOpenId]);
 
   if (cases.length === 0) {
     return (
@@ -137,8 +147,46 @@ function CaseRecord({ case: c }: { case: Case }) {
   const { data: history } = useCaseHistory(c.id);
   const categories = parseCategories(c.categories_json);
 
+  const copyProof = async () => {
+    const proof = {
+      case: c,
+      history: history ?? [],
+      reviews: reviews ?? [],
+    };
+    const text = JSON.stringify(proof, null, 2);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // ignore
+    }
+  };
+
+  const caseUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/audit?case=${encodeURIComponent(c.id)}`
+      : `/audit?case=${encodeURIComponent(c.id)}`;
+
   return (
     <div className="animate-fade-in px-4 py-5 bg-secondary/40 border-t border-hairline space-y-6">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="label-mono">case proof</p>
+        <button
+          className="btn-ghost text-[11px] px-2 py-1"
+          onClick={copyProof}
+          type="button"
+        >
+          copy JSON proof
+        </button>
+        <button
+          className="btn-ghost text-[11px] px-2 py-1"
+          onClick={async () => {
+            try { await navigator.clipboard.writeText(caseUrl); } catch {}
+          }}
+          type="button"
+        >
+          copy case link
+        </button>
+      </div>
       {/* Full content */}
       <div>
         <p className="label-mono mb-2">submitted content</p>
@@ -188,6 +236,23 @@ function CaseRecord({ case: c }: { case: Case }) {
         </div>
       </div>
 
+      {c.evidence_uri ? (
+        <div>
+          <p className="label-mono mb-2">evidence uri</p>
+          <a
+            href={c.evidence_uri}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-sm text-accent underline break-all"
+          >
+            {c.evidence_uri}
+          </a>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Reference metadata stored on-chain; not fetched by the contract.
+          </p>
+        </div>
+      ) : null}
+
       {/* Reasoning — produced by the validators, compared only on category */}
       <div>
         <p className="label-mono mb-2">
@@ -219,6 +284,16 @@ function CaseRecord({ case: c }: { case: Case }) {
                 <span className="data-mono text-[11px] text-muted-foreground ml-auto">
                   {shortTime(rev.at)}
                 </span>
+                {rev.evidence_uri ? (
+                  <a
+                    href={rev.evidence_uri}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full text-[11px] text-accent underline break-all"
+                  >
+                    evidence: {rev.evidence_uri}
+                  </a>
+                ) : null}
                 {rev.note && (
                   <p className="w-full text-sm leading-relaxed border-l-2 border-hairline pl-3 text-muted-foreground">
                     {rev.action === "human_review" ? "note: " : "argument: "}

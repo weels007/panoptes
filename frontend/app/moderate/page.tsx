@@ -16,7 +16,9 @@ import {
   MAX_COMMUNITY_ID_LEN,
   MAX_COMMUNITY_NAME_LEN,
   MAX_CONTENT_LEN,
+  MAX_EVIDENCE_URI_LEN,
   MAX_NOTE_LEN,
+  MAX_RULE_NOTE_LEN,
   MAX_RULES_LEN,
 } from "@/lib/contracts/types";
 import {
@@ -27,6 +29,7 @@ import {
   useFlagForHumanReview,
   useResolveHumanReview,
   useSubmitContent,
+  useUpdateCommunityRules,
   useCase,
 } from "@/lib/hooks/usePanoptes";
 
@@ -80,6 +83,12 @@ export default function ModeratePage() {
           communities={communities ?? []}
           cases={cases ?? []}
         />
+
+        <UpdateRulesPanel
+          address={address}
+          isConnected={isConnected}
+          communities={communities ?? []}
+        />
       </main>
 
       <Footer />
@@ -100,6 +109,7 @@ function SubmitPanel({
 }) {
   const [communityId, setCommunityId] = useState("");
   const [content, setContent] = useState("");
+  const [evidenceUri, setEvidenceUri] = useState("");
   const [feeLevel, setFeeLevel] = useState<FeePresetLevel>("standard");
   const [lastCaseId, setLastCaseId] = useState<string | null>(null);
 
@@ -117,11 +127,17 @@ function SubmitPanel({
     e.preventDefault();
     if (!canSubmit) return;
     submit.mutate(
-      { communityId: effectiveId, content, feePresetLevel: feeLevel },
+      {
+        communityId: effectiveId,
+        content,
+        evidenceUri: evidenceUri.trim(),
+        feePresetLevel: feeLevel,
+      },
       {
         onSuccess: ({ caseId }) => {
           setLastCaseId(caseId);
           setContent("");
+          setEvidenceUri("");
         },
         // Fallback: receipt had no case id — the ledger still refreshes.
         onError: () => setLastCaseId(null),
@@ -183,6 +199,29 @@ function SubmitPanel({
             maxLength={MAX_CONTENT_LEN}
             onChange={(e) => setContent(e.target.value)}
           />
+        </div>
+
+        {/* Evidence URI */}
+        <div>
+          <div className="flex items-baseline justify-between mb-2">
+            <label htmlFor="evidence-uri" className="label-mono">
+              evidence uri (optional)
+            </label>
+            <span className="data-mono text-[11px] text-muted-foreground">
+              {evidenceUri.length}/{MAX_EVIDENCE_URI_LEN}
+            </span>
+          </div>
+          <input
+            id="evidence-uri"
+            className="field"
+            placeholder="https://... or ipfs://..."
+            value={evidenceUri}
+            maxLength={MAX_EVIDENCE_URI_LEN}
+            onChange={(e) => setEvidenceUri(e.target.value)}
+          />
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Stored on-chain as reference metadata; the contract does not fetch it.
+          </p>
         </div>
 
         {/* Fee policy */}
@@ -321,6 +360,7 @@ function YourRecord({
 function AppealCard({ case: c }: { case: Case }) {
   const [open, setOpen] = useState(false);
   const [argument, setArgument] = useState("");
+  const [evidenceUri, setEvidenceUri] = useState("");
   const appeal = useAppealCase();
 
   const eligible =
@@ -366,16 +406,32 @@ function AppealCard({ case: c }: { case: Case }) {
                   onChange={(e) => setArgument(e.target.value)}
                 />
               </div>
+              <div>
+                <div className="flex items-baseline justify-between mb-1.5">
+                  <span className="label-mono">evidence uri (optional)</span>
+                  <span className="data-mono text-[11px] text-muted-foreground">
+                    {evidenceUri.length}/{MAX_EVIDENCE_URI_LEN}
+                  </span>
+                </div>
+                <input
+                  className="field text-sm"
+                  placeholder="https://... or ipfs://..."
+                  value={evidenceUri}
+                  maxLength={MAX_EVIDENCE_URI_LEN}
+                  onChange={(e) => setEvidenceUri(e.target.value)}
+                />
+              </div>
               <button
                 className="btn-bronze w-full"
                 disabled={appeal.isPending || argument.trim().length === 0}
                 onClick={() =>
                   appeal.mutate(
-                    { caseId: c.id, argument },
+                    { caseId: c.id, argument, evidenceUri: evidenceUri.trim() },
                     {
                       onSuccess: () => {
                         setOpen(false);
                         setArgument("");
+                        setEvidenceUri("");
                       },
                     }
                   )
@@ -721,6 +777,150 @@ function CreateCommunityPanel({ isConnected }: { isConnected: boolean }) {
           </button>
         </div>
       </form>
+    </section>
+  );
+}
+
+
+/* ========================================================================= */
+/* Update community rules (creator-only, append-only version history)         */
+/* ========================================================================= */
+
+function UpdateRulesPanel({
+  address,
+  isConnected,
+  communities,
+}: {
+  address: string | null;
+  isConnected: boolean;
+  communities: Community[];
+}) {
+  const mine = useMemo(
+    () =>
+      communities.filter(
+        (c) => !!address && c.creator.toLowerCase() === address.toLowerCase()
+      ),
+    [communities, address]
+  );
+  const [communityId, setCommunityId] = useState("");
+  const [rules, setRules] = useState("");
+  const [note, setNote] = useState("");
+  const update = useUpdateCommunityRules();
+
+  const selected = mine.find((c) => c.id === communityId) ?? mine[0];
+  const effectiveId = selected?.id ?? "";
+
+  const canUpdate =
+    isConnected &&
+    !!effectiveId &&
+    rules.trim().length > 0 &&
+    rules.length <= MAX_RULES_LEN &&
+    note.trim().length > 0 &&
+    note.length <= MAX_RULE_NOTE_LEN &&
+    !update.isPending;
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canUpdate) return;
+    update.mutate(
+      { communityId: effectiveId, newRules: rules, note: note.trim() },
+      {
+        onSuccess: ({ verified }) => {
+          if (verified) {
+            setRules("");
+            setNote("");
+          }
+        },
+      }
+    );
+  };
+
+  return (
+    <section className="mt-12 border border-hairline p-6 md:p-7" id="update-rules">
+      <p className="label-mono">guideline governance</p>
+      <h2 className="mt-2 text-2xl">Update community rules</h2>
+      <p className="mt-2 text-sm text-muted-foreground max-w-3xl">
+        Community creators can publish new guideline versions. Each update is
+        append-only in on-chain rule history with a mandatory change note; future
+        classifications use the latest rules.
+      </p>
+
+      {!isConnected ? (
+        <p className="mt-6 text-sm text-muted-foreground border-l-2 border-bronze pl-4">
+          Connect the creator wallet to update guidelines.
+        </p>
+      ) : mine.length === 0 ? (
+        <p className="mt-6 text-sm text-muted-foreground border-l-2 border-bronze pl-4">
+          This wallet has not created a community.
+        </p>
+      ) : (
+        <form onSubmit={handleSubmit} className="mt-6 grid gap-5 max-w-3xl">
+          <div>
+            <label htmlFor="update-community" className="label-mono block mb-2">
+              community
+            </label>
+            <select
+              id="update-community"
+              className="field"
+              value={effectiveId}
+              onChange={(e) => setCommunityId(e.target.value)}
+            >
+              {mine.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.id}) · v{c.rules_version}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <div className="flex items-baseline justify-between mb-2">
+              <label htmlFor="update-rules-text" className="label-mono">
+                new rules
+              </label>
+              <span className="data-mono text-[11px] text-muted-foreground">
+                {rules.length}/{MAX_RULES_LEN}
+              </span>
+            </div>
+            <textarea
+              id="update-rules-text"
+              className="field min-h-[140px] resize-y"
+              placeholder="Enter the updated natural-language guidelines."
+              value={rules}
+              maxLength={MAX_RULES_LEN}
+              onChange={(e) => setRules(e.target.value)}
+            />
+          </div>
+
+          <div>
+            <div className="flex items-baseline justify-between mb-2">
+              <label htmlFor="update-rules-note" className="label-mono">
+                change note (required)
+              </label>
+              <span className="data-mono text-[11px] text-muted-foreground">
+                {note.length}/{MAX_RULE_NOTE_LEN}
+              </span>
+            </div>
+            <input
+              id="update-rules-note"
+              className="field"
+              placeholder="Why are these guidelines changing?"
+              value={note}
+              maxLength={MAX_RULE_NOTE_LEN}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-4 pt-1">
+            <p className="text-xs text-muted-foreground">
+              Verified by on-chain readback (rules version increment).
+            </p>
+            <button type="submit" className="btn-ink shrink-0" disabled={!canUpdate}>
+              {update.isPending ? "updating." : "update rules"}
+            </button>
+          </div>
+        </form>
+      )}
     </section>
   );
 }

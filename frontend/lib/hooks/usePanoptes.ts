@@ -159,6 +159,81 @@ export function useCreateCommunity() {
   });
 }
 
+export function useUpdateCommunityRules() {
+  const contract = usePanoptesContract();
+  const { address } = useWallet();
+  const invalidate = useInvalidate();
+
+  return useMutation({
+    mutationFn: async ({
+      communityId,
+      newRules,
+      note,
+      feePresetLevel,
+    }: {
+      communityId: string;
+      newRules: string;
+      note: string;
+      feePresetLevel?: FeePresetLevel;
+    }): Promise<{ outcome: ReceiptOutcome; verified: boolean }> => {
+      requireContract(contract, address, "update community rules");
+      const before = await contract!.getCommunity(communityId);
+      const receipt = await contract!.updateCommunityRules(
+        communityId,
+        newRules,
+        note,
+        feePresetLevel ?? "standard"
+      );
+      const outcome = receiptOutcome(receipt);
+      if (outcome === "failed") {
+        throw new Error(
+          "Transaction failed on-chain - community rules were not updated."
+        );
+      }
+      const after = await verifyReadback(
+        async () => {
+          try {
+            return await contract!.getCommunity(communityId);
+          } catch {
+            return null;
+          }
+        },
+        (c) => !!c && c.rules_version > before.rules_version && c.rules === newRules
+      );
+      return { outcome, verified: !!after };
+    },
+    onSuccess: ({ outcome, verified }) => {
+      invalidate();
+      if (!verified) {
+        warning("Rules update submitted - state not yet visible", {
+          description:
+            "Receipt accepted, but updated rules are not readable yet. Refresh shortly.",
+        });
+        return;
+      }
+      success(`Community rules updated (${outcomeLabel(outcome)})`, {
+        description: "Guideline version recorded on-chain with append-only history.",
+      });
+    },
+    onError: (err: any) => {
+      const msg = err?.message || "Rules update failed.";
+      errorToast("Rules update failed", {
+        description: `${msg} No rule change was recorded if the transaction reverted.`,
+      });
+    },
+  });
+}
+
+export function useCommunityRulesHistory(communityId: string | null) {
+  const contract = usePanoptesContract();
+  return useQuery({
+    queryKey: ["panoptes", "communityRulesHistory", communityId],
+    queryFn: () => contract!.getCommunityRulesHistory(communityId!),
+    enabled: !!contract && !!communityId,
+    staleTime: 30_000,
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Reads
 // ---------------------------------------------------------------------------
@@ -293,10 +368,12 @@ export function useSubmitContent() {
     mutationFn: async ({
       communityId,
       content,
+      evidenceUri,
       feePresetLevel,
     }: {
       communityId: string;
       content: string;
+      evidenceUri?: string;
       feePresetLevel?: FeePresetLevel;
     }): Promise<{ caseId: string | null; outcome: ReceiptOutcome; verified: boolean }> => {
       requireContract(contract, address, "submit content");
@@ -304,11 +381,12 @@ export function useSubmitContent() {
       const receipt = await contract!.submitContent(
         communityId,
         content,
+        evidenceUri ?? "",
         feePresetLevel ?? "standard"
       );
       const outcome = receiptOutcome(receipt);
       if (outcome === "failed") {
-        throw new Error("Transaction failed on-chain — nothing was recorded.");
+        throw new Error("Transaction failed on-chain - nothing was recorded.");
       }
 
       // Readback: locate the new case and confirm it carries our content.
@@ -320,7 +398,7 @@ export function useSubmitContent() {
               const c = await contract!.getCase(caseId);
               if (c.content === content) return c;
             } catch {
-              caseId = null; // receipt id was wrong — fall back to search
+              caseId = null; // receipt id was wrong - fall back to search
             }
           }
           // Fallback: newest case by this submitter with this exact content.
@@ -344,32 +422,32 @@ export function useSubmitContent() {
       setIsSubmitting(false);
       invalidate();
       if (!verified) {
-        warning("Transaction submitted — state not yet visible", {
+        warning("Transaction submitted - state not yet visible", {
           description:
-            "The receipt was accepted but the case could not be read back yet. It may still be finalizing; check the audit log shortly.",
+            "Receipt accepted, but the case was not readable yet. Refresh the audit log shortly.",
         });
         return;
       }
-      success(`Content submitted (${outcomeLabel(outcome)})`, {
+      success(`Case recorded (${outcomeLabel(outcome)})`, {
         description: caseId
-          ? `Case ${caseId} is on the ledger and was verified by readback.`
-          : "The case is on the ledger and was verified by readback.",
+          ? `${caseId} is on-chain and visible in the public audit log.`
+          : "Visible in the public audit log.",
       });
     },
     onError: (err: any) => {
       setIsSubmitting(false);
-      errorToast("Submission failed", {
-        description: err?.message || "Please try again.",
-      });
+      const msg = err?.message || "Submission failed.";
+      if (/contract not configured|wallet not connected/i.test(msg)) {
+        configError(msg);
+      } else {
+        errorToast("Submission failed", {
+          description: `${msg} No case was recorded if the transaction reverted.`,
+        });
+      }
     },
   });
 
-  return {
-    ...mutation,
-    isSubmitting,
-    submitContent: mutation.mutate,
-    submitContentAsync: mutation.mutateAsync,
-  };
+  return { ...mutation, isSubmitting };
 }
 
 export function useAppealCase() {
@@ -381,10 +459,12 @@ export function useAppealCase() {
     mutationFn: async ({
       caseId,
       argument,
+      evidenceUri,
       feePresetLevel,
     }: {
       caseId: string;
       argument: string;
+      evidenceUri?: string;
       feePresetLevel?: FeePresetLevel;
     }): Promise<{ outcome: ReceiptOutcome; verified: boolean }> => {
       requireContract(contract, address, "appeal a case");
@@ -392,35 +472,37 @@ export function useAppealCase() {
       const receipt = await contract!.appealCase(
         caseId,
         argument,
+        evidenceUri ?? "",
         feePresetLevel ?? "standard"
       );
       const outcome = receiptOutcome(receipt);
       if (outcome === "failed") {
-        throw new Error("Transaction failed on-chain — the appeal was not recorded.");
+        throw new Error("Transaction failed on-chain - the appeal was not recorded.");
       }
 
       // Readback: the appeal counter must have advanced.
       const after = await verifyReadback(
         () => contract!.getCase(caseId),
-        (c) => Number(c.appeals) > Number(before.appeals)
+        (c) => c.appeals > before.appeals
       );
       return { outcome, verified: !!after };
     },
     onSuccess: ({ outcome, verified }) => {
       invalidate();
       if (!verified) {
-        warning("Appeal submitted — state not yet visible", {
-          description:
-            "Receipt accepted, but the appeal count has not changed on-chain yet. Check the audit log shortly.",
+        warning("Appeal submitted - state not yet visible", {
+          description: "Receipt accepted, but the case has not refreshed yet.",
         });
         return;
       }
       success(`Appeal recorded (${outcomeLabel(outcome)})`, {
-        description: "The case was re-classified with your argument in context — verified by readback.",
+        description: "The case was re-classified under consensus - verified by readback.",
       });
     },
     onError: (err: any) => {
-      errorToast("Appeal failed", { description: err?.message || "Please try again." });
+      errorToast("Appeal failed", {
+        description: err?.message || "Please try again.",
+      });
     },
   });
 }

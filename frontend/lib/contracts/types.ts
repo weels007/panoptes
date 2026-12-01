@@ -17,6 +17,16 @@ export interface Community {
   creator: string;
   created_at: string;
   total_cases: number;
+  rules_version: number;
+  rules_updated_at: string;
+}
+
+export interface RuleRevision {
+  seq: number;
+  rules: string;
+  note: string;
+  actor: string;
+  at: string;
 }
 
 export interface Case {
@@ -33,6 +43,7 @@ export interface Case {
   appeals: number;
   created_at: string;
   updated_at: string;
+  evidence_uri: string;
 }
 
 export interface Review {
@@ -56,6 +67,7 @@ export interface CaseRevision {
   note: string;
   actor: string;
   at: string;
+  evidence_uri: string;
 }
 
 export interface Agent {
@@ -103,6 +115,9 @@ export const MAX_RATIONALE_LEN = 1000;
 export const MAX_AGENT_NAME_LEN = 64;
 /** Human-review justification length (MAX_NOTE_LEN). */
 export const MAX_NOTE_LEN = 1000;
+/** Milestone v2: evidence URI and rule-versioning caps. */
+export const MAX_EVIDENCE_URI_LEN = 512;
+export const MAX_RULE_NOTE_LEN = 500;
 /** Fixed thresholds from the contract — the model never decides, these do. */
 export const FLAG_THRESHOLD = 40;
 export const BLOCK_THRESHOLD = 70;
@@ -164,6 +179,19 @@ export function normalizeCommunity(raw: unknown): Community {
     creator: toStr(o.creator),
     created_at: toStr(o.created_at),
     total_cases: toNum(o.total_cases),
+    rules_version: toNum(o.rules_version, 1),
+    rules_updated_at: toStr(o.rules_updated_at, toStr(o.created_at)),
+  };
+}
+
+export function normalizeRuleRevision(raw: unknown): RuleRevision {
+  const o = toPlain(raw);
+  return {
+    seq: toNum(o.seq),
+    rules: toStr(o.rules),
+    note: toStr(o.note),
+    actor: toStr(o.actor),
+    at: toStr(o.at),
   };
 }
 
@@ -187,6 +215,7 @@ export function normalizeCase(raw: unknown): Case {
     appeals: toNum(o.appeals),
     created_at: toStr(o.created_at),
     updated_at: toStr(o.updated_at),
+    evidence_uri: toStr(o.evidence_uri),
   };
 }
 
@@ -222,6 +251,7 @@ export function normalizeRevision(raw: unknown): CaseRevision {
     note: toStr(o.note),
     actor: toStr(o.actor),
     at: toStr(o.at),
+    evidence_uri: toStr(o.evidence_uri),
   };
 }
 
